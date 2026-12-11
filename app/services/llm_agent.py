@@ -63,19 +63,24 @@ def format_tool_confirmation(action: str, record: Any) -> str:
     return "Action completed."
 
 
-async def parse_and_execute_command(user_text: str) -> ChatResponse:
+async def parse_and_execute_command(
+    user_text: str,
+    history: list[dict[str, str]] | None = None,
+) -> ChatResponse:
     settings = get_settings()
     client = get_llm_client()
     now = get_local_now()
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": build_system_prompt(now)}]
+    if history:
+        messages.extend(history)
+    messages.append({"role": "user", "content": user_text})
 
     try:
         response = await client.chat.completions.create(
             model=settings.LLM_MODEL_NAME,
             temperature=settings.LLM_TEMPERATURE,
-            messages=[
-                {"role": "system", "content": build_system_prompt(now)},
-                {"role": "user", "content": user_text},
-            ],
+            messages=messages,
             tools=TOOL_DEFINITIONS,
             tool_choice="auto",
         )

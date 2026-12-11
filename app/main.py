@@ -2,6 +2,10 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
+from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -59,6 +63,26 @@ def create_app() -> FastAPI:
             "armed_jobs": list_armed_jobs(),
             "ws_clients": len(ws.ws_manager.active_connections),
         }
+
+    @app.get("/health", tags=["System"])
+    async def health_check() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "app": settings.APP_NAME,
+            "server_time": get_local_now().isoformat(timespec="seconds"),
+            "armed_jobs": list_armed_jobs(),
+            "ws_clients": len(ws.ws_manager.active_connections),
+        }
+
+    static_dir = Path(__file__).resolve().parent.parent / "static"
+    static_dir.mkdir(exist_ok=True)
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def serve_ui() -> FileResponse:
+        return FileResponse(static_dir / "index.html")
+
+    return app
 
     return app
 

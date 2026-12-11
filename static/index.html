@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChroNova — AI Desk Clock</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #0e1117;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 220px 1fr 1.05fr;
+      gap: 14px;
+      padding: 14px;
+      overflow: hidden;
+    }
+    @media (max-width: 1000px) {
+      body { grid-template-columns: 1fr; height: auto; overflow: auto; }
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+    .brand { font-weight: 700; letter-spacing: 0.08em; color: var(--accent); font-size: 0.82rem; }
+    .badge {
+      font-size: 0.74rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #1f2937;
+      color: var(--muted);
+    }
+    .badge.online { background: rgba(34, 197, 94, 0.15); color: var(--ok); }
+
+    /* Threads Sidebar */
+    .new-chat-btn {
+      width: 100%;
+      background: var(--accent);
+      color: #000;
+      border: none;
+      border-radius: 10px;
+      padding: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-bottom: 12px;
+    }
+    .thread-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .thread-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 10px;
+      border-radius: 10px;
+      background: #07090d;
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 0.84rem;
+      gap: 6px;
+    }
+    .thread-item.active { border-color: var(--accent); background: #0c1929; }
+    .thread-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .thread-del {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 0.85rem;
+      padding: 2px 4px;
+    }
+    .thread-del:hover { color: var(--danger); }
+
+    /* Clock + Schedule */
+    .clock-time {
+      font-size: clamp(2.6rem, 4.6vw, 4.4rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+    }
+    .clock-date { color: var(--muted); font-size: 0.98rem; margin: 6px 0 16px; }
+    .schedule-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+    }
+    .card {
+      background: #07090d;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      overflow-y: auto;
+    }
+    .card.full { grid-column: 1 / -1; }
+    .card h3 {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .item {
+      font-size: 0.86rem;
+      padding: 6px 0;
+      border-bottom: 1px solid #161b22;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .item:last-child { border-bottom: none; }
+    .item-sub { color: var(--muted); font-size: 0.76rem; white-space: nowrap; }
+    .empty { color: #4b5563; font-size: 0.82rem; font-style: italic; }
+
+    /* Chat + Voice */
+    .tts-btn {
+      background: #1f2937;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.76rem;
+      cursor: pointer;
+    }
+    .chat-log {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+      margin-bottom: 12px;
+    }
+    .msg {
+      max-width: 88%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+    .msg.user { align-self: flex-end; background: #0c4a6e; color: #e0f2fe; }
+    .msg.assistant { align-self: flex-start; background: #161b22; border: 1px solid var(--border); }
+    .msg.sys { align-self: center; color: var(--muted); font-size: 0.78rem; }
+    .controls { display: flex; gap: 8px; align-items: center; }
+    .controls input {
+      flex: 1;
+      background: #07090d;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 0.92rem;
+      outline: none;
+    }
+    .controls input:focus { border-color: var(--accent); }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 11px 15px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.88rem;
+    }
+    .btn-send { background: var(--accent); color: #000; }
+    .btn-mic { background: #1f2937; color: var(--text); min-width: 96px; }
+    .btn-mic.recording { background: var(--danger); color: #fff; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
+
+    /* Alarm / Timer Popup */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+    }
+    .overlay.show { display: flex; }
+    .alert-box {
+      background: #111827;
+      border: 2px solid var(--accent);
+      border-radius: 20px;
+      padding: 28px 36px;
+      text-align: center;
+      max-width: 420px;
+      width: 90%;
+    }
+    .alert-box h2 { font-size: 1.5rem; margin-bottom: 10px; color: var(--accent); }
+    .alert-box p { color: var(--text); margin-bottom: 20px; font-size: 1rem; }
+  </style>
+</head>
+<body>
+  <!-- Col 1: Chat Threads -->
+  <aside class="panel">
+    <div class="header-row"><span class="brand">THREADS</span></div>
+    <button id="newChatBtn" class="new-chat-btn">+ New Chat</button>
+    <div id="threadList" class="thread-list"></div>
+  </aside>
+
+  <!-- Col 2: Live Clock + Schedule -->
+  <section class="panel">
+    <div class="header-row">
+      <span class="brand">CHRONOVA // EDGE-FOG</span>
+      <span id="wsBadge" class="badge">WS: Connecting...</span>
+    </div>
+    <div id="clockTime" class="clock-time">--:--:--</div>
+    <div id="clockDate" class="clock-date">Loading date...</div>
+
+    <div class="schedule-grid">
+      <div class="card">
+        <h3>Active Timers</h3>
+        <div id="timersList"><p class="empty">No active timers</p></div>
+      </div>
+      <div class="card">
+        <h3>Alarms</h3>
+        <div id="alarmsList"><p class="empty">No alarms set</p></div>
+      </div>
+      <div class="card full">
+        <h3>Tasks</h3>
+        <div id="tasksList"><p class="empty">No pending tasks</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Col 3: Multi-Turn Voice + Chat -->
+  <section class="panel">
+    <div class="header-row">
+      <span class="brand">GEMMA 4 E2B</span>
+      <button id="ttsToggle" class="tts-btn">Voice Reply: ON</button>
+    </div>
+    <div id="chatLog" class="chat-log"></div>
+    <div class="controls">
+      <input id="textInput" type="text" placeholder="Type or click Mic..." autocomplete="off" />
+      <button id="sendBtn" class="btn btn-send">Send</button>
+      <button id="micBtn" class="btn btn-mic">Mic</button>
+    </div>
+  </section>
+
+  <!-- Alarm / Timer Ring Popup -->
+  <div id="alertOverlay" class="overlay">
+    <div class="alert-box">
+      <h2 id="alertTitle">Timer Done</h2>
+      <p id="alertBody">Your timer has finished.</p>
+      <button id="dismissBtn" class="btn btn-send">Dismiss</button>
+    </div>
+  </div>
+
+  <script>
+    let currentThreadId = null;
+    let ttsEnabled = true;
+
+    // 1. Live IST Clock
+    function tickClock() {
+      const now = new Date();
+      document.getElementById("clockTime").textContent = now.toLocaleTimeString("en-IN", {
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true
+      });
+      document.getElementById("clockDate").textContent = now.toLocaleDateString("en-IN", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric"
+      });
+    }
+    tickClock();
+    setInterval(tickClock, 1000);
+
+    // 2. Chat UI + Browser TTS
+    const chatLog = document.getElementById("chatLog");
+    const ttsToggle = document.getElementById("ttsToggle");
+    ttsToggle.onclick = () => {
+      ttsEnabled = !ttsEnabled;
+      ttsToggle.textContent = `Voice Reply: ${ttsEnabled ? "ON" : "OFF"}`;
+      if (!ttsEnabled) window.speechSynthesis?.cancel();
+    };
+
+    function addMsg(role, text) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.textContent = text;
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function speak(text) {
+      if (!ttsEnabled || !("speechSynthesis" in window) || !text) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 1.05;
+      window.speechSynthesis.speak(utter);
+    }
+
+    // 3. Multi-Turn Thread Management
+    async function loadThreads(selectId = null) {
+      const res = await fetch("/api/threads");
+      const threads = await res.json();
+      const list = document.getElementById("threadList");
+      list.innerHTML = "";
+
+      if (threads.length === 0) {
+        const created = await (await fetch("/api/threads", { method: "POST" })).json();
+        return loadThreads(created.id);
+      }
+
+      const targetId = selectId || currentThreadId || threads[0].id;
+      threads.forEach((t) => {
+        const el = document.createElement("div");
+        el.className = `thread-item ${t.id === targetId ? "active" : ""}`;
+        el.innerHTML = `<span class="thread-title"></span><button class="thread-del" title="Delete">✕</button>`;
+        el.querySelector(".thread-title").textContent = t.title;
+        el.onclick = () => selectThread(t.id);
+        el.querySelector(".thread-del").onclick = async (e) => {
+          e.stopPropagation();
+          await fetch(`/api/threads/${t.id}`, { method: "DELETE" });
+          if (currentThreadId === t.id) currentThreadId = null;
+          loadThreads();
+        };
+        list.appendChild(el);
+      });
+
+      if (currentThreadId !== targetId) {
+        await selectThread(targetId);
+      }
+    }
+
+    async function selectThread(threadId) {
+      currentThreadId = threadId;
+      document.querySelectorAll(".thread-item").forEach((el) => el.classList.remove("active"));
+      const res = await fetch(`/api/threads/${threadId}/messages`);
+      const msgs = await res.json();
+      chatLog.innerHTML = "";
+      if (msgs.length === 0) {
+        addMsg("sys", "New thread started. Type or click Mic to talk to ChroNova.");
+      } else {
+        msgs.forEach((m) => addMsg(m.role, m.content));
+      }
+      // Refresh active highlight
+      const tRes = await fetch("/api/threads");
+      const threads = await tRes.json();
+      const list = document.getElementById("threadList");
+      list.innerHTML = "";
+      threads.forEach((t) => {
+        const el = document.createElement("div");
+        el.className = `thread-item ${t.id === currentThreadId ? "active" : ""}`;
+        el.innerHTML = `<span class="thread-title"></span><button class="thread-del" title="Delete">✕</button>`;
+        el.querySelector(".thread-title").textContent = t.title;
+        el.onclick = () => selectThread(t.id);
+        el.querySelector(".thread-del").onclick = async (e) => {
+          e.stopPropagation();
+          await fetch(`/api/threads/${t.id}`, { method: "DELETE" });
+          if (currentThreadId === t.id) currentThreadId = null;
+          loadThreads();
+        };
+        list.appendChild(el);
+      });
+    }
+
+    document.getElementById("newChatBtn").onclick = async () => {
+      const created = await (await fetch("/api/threads", { method: "POST" })).json();
+      await loadThreads(created.id);
+    };
+
+    // 4. Offline Web Audio Chime for Alarms / Timers
+    let chimeInterval = null;
+    function playBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.25, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.45);
+      } catch (_) {}
+    }
+
+    function showAlert(title, body) {
+      document.getElementById("alertTitle").textContent = title;
+      document.getElementById("alertBody").textContent = body;
+      document.getElementById("alertOverlay").classList.add("show");
+      playBeep();
+      clearInterval(chimeInterval);
+      chimeInterval = setInterval(playBeep, 1200);
+      speak(`${title}. ${body}`);
+    }
+
+    document.getElementById("dismissBtn").onclick = () => {
+      document.getElementById("alertOverlay").classList.remove("show");
+      clearInterval(chimeInterval);
+      window.speechSynthesis?.cancel();
+    };
+
+    // 5. Schedule Renderer (WS state_sync)
+    function renderList(elId, items, emptyText, fmt) {
+      const el = document.getElementById(elId);
+      if (!items || items.length === 0) {
+        el.innerHTML = `<p class="empty">${emptyText}</p>`;
+        return;
+      }
+      el.innerHTML = items.map(fmt).join("");
+    }
+
+    function renderSnapshot(data) {
+      if (!data) return;
+      renderList("timersList", data.timers, "No active timers", (t) => `
+        <div class="item">
+          <span>${t.label}</span>
+          <span class="item-sub">${t.duration_sec}s (${t.state})</span>
+        </div>`);
+      renderList("alarmsList", data.alarms, "No alarms set", (a) => `
+        <div class="item">
+          <span>${a.label}</span>
+          <span class="item-sub">${a.trigger_time}</span>
+        </div>`);
+      renderList("tasksList", data.tasks, "No pending tasks", (t) => `
+        <div class="item">
+          <span>${t.title}</span>
+          <span class="item-sub">${t.due_at || t.priority}</span>
+        </div>`);
+    }
+
+    // 6. WebSocket (/ws/clock)
+    const wsBadge = document.getElementById("wsBadge");
+    let ws = null;
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/clock`);
+      ws.onopen = () => { wsBadge.textContent = "WS: Online"; wsBadge.classList.add("online"); };
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === "state_sync") {
+          renderSnapshot(msg.data);
+        } else if (msg.type === "timer_done") {
+          showAlert("Timer Done", msg.label || "Timer finished!");
+        } else if (msg.type === "alarm_ring") {
+          showAlert("Alarm", msg.label || "Alarm ringing!");
+        }
+      };
+      ws.onclose = () => {
+        wsBadge.textContent = "WS: Reconnecting...";
+        wsBadge.classList.remove("online");
+        setTimeout(connectWS, 2500);
+      };
+    }
+    connectWS();
+    setInterval(() => { if (ws?.readyState === WebSocket.OPEN) ws.send("ping"); }, 25000);
+
+    // 7. Text Chat (POST /api/chat)
+    const textInput = document.getElementById("textInput");
+    async function sendText() {
+      const text = textInput.value.trim();
+      if (!text) return;
+      textInput.value = "";
+      window.speechSynthesis?.cancel();
+      addMsg("user", text);
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, thread_id: currentThreadId })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Chat failed");
+        currentThreadId = data.thread_id;
+        addMsg("assistant", data.reply);
+        speak(data.reply);
+        loadThreads(currentThreadId);
+      } catch (err) {
+        addMsg("sys", `Error: ${err.message}`);
+      }
+    }
+    document.getElementById("sendBtn").onclick = sendText;
+    textInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendText(); });
+
+    // 8. Push-to-Talk Mic (MediaRecorder -> .webm -> POST /api/voice)
+    const micBtn = document.getElementById("micBtn");
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+
+    micBtn.onclick = async () => {
+      if (isRecording) {
+        mediaRecorder.stop();
+        isRecording = false;
+        micBtn.textContent = "Thinking...";
+        micBtn.classList.remove("recording");
+        return;
+      }
+
+      window.speechSynthesis?.cancel();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data); };
+        mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(audioChunks, { type: "audio/webm" });
+          const form = new FormData();
+          form.append("file", blob, "voice.webm");
+          if (currentThreadId) form.append("thread_id", String(currentThreadId));
+
+          try {
+            const res = await fetch("/api/voice", { method: "POST", body: form });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "Voice request failed");
+            currentThreadId = data.chat_result.thread_id;
+            addMsg("user", `🎤 ${data.transcript}`);
+            addMsg("assistant", data.chat_result.reply);
+            speak(data.chat_result.reply);
+            loadThreads(currentThreadId);
+          } catch (err) {
+            addMsg("sys", `Voice error: ${err.message}`);
+          } finally {
+            micBtn.textContent = "Mic";
+          }
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        micBtn.textContent = "Stop";
+        micBtn.classList.add("recording");
+      } catch (err) {
+        addMsg("sys", `Mic error: ${err.message}`);
+      }
+    };
+
+    loadThreads();
+  </script>
+</body>
+</html>

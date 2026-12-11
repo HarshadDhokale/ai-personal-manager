@@ -45,6 +45,23 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_alarms_enabled   ON alarms(enabled);
 CREATE INDEX IF NOT EXISTS idx_timers_state     ON timers(state, ends_at);
+
+CREATE TABLE IF NOT EXISTS chat_threads (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL DEFAULT 'New Chat',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id   INTEGER NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
+    role        TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages(thread_id, id);
 """
 
 
@@ -413,3 +430,87 @@ def get_hydratable_jobs(
         "active_timers": future_timers,
         "expired_timers": expired_timers,
     }
+# ---------------------------------------------------------------------------
+# Chat Threads & Multi-Turn Memory
+# ---------------------------------------------------------------------------
+def create_thread(title: str = "New Chat") -> dict[str, Any]:
+    now = get_local_now().isoformat(timespec="seconds")
+    with get_connection() as conn:
+        cur = conn.execute(
+            "INSERT INTO chat_threads (title, created_at, updated_at) VALUES (?, ?, ?)",
+            (title.strip() or "New Chat", now, now),
+        )
+        row = conn.execute("SELECT * FROM chat_threads WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def list_threads(limit: int = 30) -> list[dict[str, Any]]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM chat_threads ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_thread(thread_id: int) -> dict[str, Any] | None:
+    with get_connection() as conn:
+        row = conn.execute("SELECT * FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def delete_thread(thread_id: int) -> bool:
+    with get_connection() as conn:
+        conn.execute("DELETE FROM chat_messages WHERE thread_id = ?", (thread_id,))
+        cur = conn.execute("DELETE FROM chat_threads WHERE id = ?", (thread_id,))
+        return cur.rowcount > 0
+
+
+def add_chat_message(thread_id: int, role: str, content: str) -> dict[str, Any]:
+    now = get_local_now().isoformat(timespec="seconds")
+    with get_connection() as conn:
+        cur = conn.execute(
+            "INSERT INTO chat_messages (thread_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+            (thread_id, role, content, now),
+        )
+        # Auto-title thread on the first user message
+        if role == "user":
+            thread = conn.execute("SELECT title FROM chat_threads WHERE id = ?", (thread_id,)).fetchone()
+            if thread and thread["title"] == "New Chat":
+                auto_title = (content.strip()[:42] + "...") if len(content.strip()) > 42 else content.strip()
+                conn.execute(
+                    "UPDATE chat_threads SET title = ?, updated_at = ? WHERE id = ?",
+                    (auto_title, now, thread_id),
+                )
+            else:
+                conn.execute("UPDATE chat_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
+        else:
+            conn.execute("UPDATE chat_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
+
+        row = conn.execute("SELECT * FROM chat_messages WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def get_thread_messages(thread_id: int, limit: int = 50) -> list[dict[str, Any]]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY id ASC LIMIT ?",
+            (thread_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_recent_llm_history(thread_id: int, limit: int = 12) -> list[dict[str, str]]:
+    """Return the last N messages in OpenAI chat format for sliding-window context."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT role, content FROM (
+                SELECT id, role, content FROM chat_messages
+                WHERE thread_id = ?
+                ORDER BY id DESC LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (thread_id, limit),
+        ).fetchall()
+        return [{"role": r["role"], "content": r["content"]} for r in rows]

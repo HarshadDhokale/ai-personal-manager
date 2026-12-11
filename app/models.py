@@ -165,6 +165,7 @@ class NoteResponse(BaseModel):
 # ---------------------------------------------------------------------------
 class ChatRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=1000)
+    thread_id: int | None = None
 
     @field_validator("text")
     @classmethod
@@ -180,13 +181,30 @@ class ChatResponse(BaseModel):
     action_executed: str | None = None
     record: dict[str, Any] | list[Any] | None = None
     reply: str
-
+    thread_id: int | None = None
 
 class VoiceResponse(BaseModel):
     transcript: str
     confidence: float
     chat_result: ChatResponse
 
+class ThreadCreate(BaseModel):
+    title: str = Field(default="New Chat", min_length=1, max_length=100)
+
+
+class ThreadResponse(BaseModel):
+    id: int
+    title: str
+    created_at: str
+    updated_at: str
+
+
+class ChatMessageResponse(BaseModel):
+    id: int
+    thread_id: int
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: str
 
 class WSEventMessage(BaseModel):
     type: Literal["alarm_ring", "timer_done", "state_sync", "pong"]
