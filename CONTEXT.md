@@ -1,8 +1,8 @@
 # ChroNova — Live Session Context
 
-**Last Updated:** 2026-12-10  
-**Repository:** `ai-personal-manager` (`/home/buer/ai-personal-manager`)  
-**Stage:** Stage 1 (Working Offline Backend Prototype)
+**Last Updated:** 2026-12-12  
+**Repository:** `ai-personal-manager` (`/home/buer/Documents/GitHub/ai-personal-manager`)  
+**Stage:** Stage 1 (Working Offline Backend + Web Prototype)
 
 ---
 
@@ -16,9 +16,11 @@ Build a fully functional, offline Edge-Fog AI personal assistant and scheduling 
 ---
 
 ## 2. Environment & Known Quirks
-- **OS / Python:** Ubuntu, Python 3.12 inside `.venv`.
+- **OS / Python:** Ubuntu, Python 3.12 inside `.venv` (128 GB partition, ~75 GB free).
+- **Hardware:** NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM / 6141 MiB), `prime-select` = `on-demand`.
 - **Run Command:**
   ```bash
+  source .venv/bin/activate
   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
   ```
 - **Dependency & Compatibility Fixes Applied:**
@@ -27,6 +29,8 @@ Build a fully functional, offline Edge-Fog AI personal assistant and scheduling 
   3. **PyAV 14+ Workaround:** PyAV 14+ removed the `metadata_errors` keyword argument that `faster-whisper` still passes inside its internal `decode_audio()`.
      - *Fix:* Implemented a custom `_decode_audio_to_16k_mono()` in `app/services/audio.py` using `av.open()` and `av.AudioResampler` to decode audio directly into a 16 kHz mono `float32` NumPy array, which is passed straight to `model.transcribe()`.
      - *Supported formats:* `.wav`, `.mp3`, `.m4a`, `.ogg`, `.webm`, `.flac`.
+  4. **CUDA 12 Runtime for Whisper on GPU:** Installed `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` inside `.venv` to resolve `RuntimeError: Library libcublas.so.12 is not found`, and appended the `LD_LIBRARY_PATH` export to `.venv/bin/activate`.
+  5. **100% Offline Lock:** Added `local_files_only=True` to `WhisperModel(...)` in `app/services/audio.py` to prevent Hugging Face update checks on startup.
 
 ---
 
@@ -43,8 +47,8 @@ Build a fully functional, offline Edge-Fog AI personal assistant and scheduling 
 | `app/routers/manager.py` | REST CRUD endpoints (`/api/tasks`, `/api/alarms`, `/api/timers`, `/api/notes`, `/api/schedule`). |
 | `app/services/tools.py` | 8 OpenAI-compatible JSON tool schemas, deterministic async handlers, and `execute_tool_call()`. |
 | `app/services/llm_agent.py` | `AsyncOpenAI` client pointing to LM Studio, temporal prompt anchoring, `parse_and_execute_command()`, and deterministic confirmation replies. |
-| `app/services/audio.py` | Lazy `WhisperModel` loader, upload validation, custom PyAV 16 kHz mono decoder, and `asyncio.to_thread` transcription. |
-| `app/routers/chat.py` | `POST /api/chat` (text-to-tool) and `POST /api/voice` (audio-to-STT-to-tool). |
+| `app/services/audio.py` | Lazy `WhisperModel` loader (`local_files_only=True`), upload validation, custom PyAV 16 kHz mono decoder, and `asyncio.to_thread` transcription. |
+| `app/routers/chat.py` | `POST /api/chat` (`{"text": "..."}`) and `POST /api/voice` (audio-to-STT-to-tool). |
 | `app/main.py` | FastAPI app factory, startup DB init & scheduler hydration lifespan, CORS middleware, `/health`, and mounted `ws`, `manager`, and `chat` routers. |
 
 ---
@@ -57,11 +61,26 @@ Build a fully functional, offline Edge-Fog AI personal assistant and scheduling 
 
 ---
 
-## 5. Next Milestones
-- [ ] **Stage-1 Live Prototype Webpage (`static/index.html`, mounted in `app/main.py`):**
-  - Live digital clock and real-time schedule view via `WS /ws/clock`.
-  - Push-to-talk browser microphone (`MediaRecorder` → `.webm` → `POST /api/voice`).
-  - Text chat input (`POST /api/chat`) with live transcript and SLM reply feed.
-  - Real-time alarm/timer ring popups.
+## 5. Session 2 Update (2026-12-12) — GPU Offloading, Latency Fixes & Web Prototype
+- [x] **Web Prototype Live:** Browser voice-to-action loop working end-to-end at `http://localhost:8000`.
+- [x] **GPU Driver Recovery:** Resolved RTX 4050 `nvidia-smi` communication failure by reinstalling kernel headers and NVIDIA driver/firmware.
+- [x] **Concurrent GPU Execution:** Verified both **Gemma 4 E2B** (~60% VRAM, Flash Attention ON, 4096 context) and **`faster-whisper` (`base.en`)** running concurrently on the RTX 4050 via `nvtop`.
+- [x] **Offline Safety:** Eliminated Hugging Face startup HTTP calls via `local_files_only=True` in `app/services/audio.py`.
+- [x] **Verified Latency Benchmarks (AC Power, Warm Cache):**
+  - **End-to-End Voice (`POST /api/voice` STT + Gemma 4 E2B + Tool Execution):** **`0.69s – 0.79s`**
+  - **APScheduler Trigger Accuracy:** Exact millisecond firing verified (`19:17:12.000`).
+- **Demo Guardrails (Dec 14):**
+  - Do **not** run `sudo apt upgrade` or kernel updates before the demo (prevents NVIDIA DKMS mismatch).
+  - Keep laptop plugged into **AC power** during the demo to avoid GPU wattage throttling.
+
+---
+
+## 6. Next Milestones (Session 3 Roadmap)
+- [ ] **Fix Task DB Retrieval & Modification (`app/services/tools.py` & `app/services/llm_agent.py`):**
+  - Add a prompt rule so clock times that have already passed today automatically schedule for tomorrow.
+  - Upgrade `delete_item` to support one-step **keyword-based lookup** (`WHERE LOWER(title) LIKE ...`) so the 2B model does not need to guess SQLite row IDs.
+  - Add `update_task` / `update_alarm` tools for rescheduling and editing existing items.
+- [ ] **Upgrade Stage-1 Prototype Webpage (`static/index.html`):**
+  - Polished, zero-CDN AMOLED interface wired to REST endpoints and `WS /ws/clock` (live clock, schedule view, push-to-talk mic, text chat, and real-time alarm/timer popups).
 - [ ] **Automated Test Suite (`tests/`):** Write `pytest` tests covering CRUD, tool routing, scheduler hydration, WebSockets, and voice pipeline validation.
-- [ ] **Code Walkthrough:** Review every backend `.py` file line-by-line in dependency order (`config` → `models` → `database` → `ws`/`scheduler` → `tools`/`llm_agent` → `audio`) for complete understanding and viva prep.
+- [ ] **Code Walkthrough & Demo Prep (Dec 14):** Plug the verified `0.69s` offline voice latency into Stage 1 slides and review backend files for viva prep.

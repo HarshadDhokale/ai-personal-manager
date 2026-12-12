@@ -31,6 +31,7 @@ def load_stt_model() -> WhisperModel:
             settings.STT_MODEL_SIZE,
             device=settings.STT_DEVICE,
             compute_type=settings.STT_COMPUTE_TYPE,
+            local_files_only=True,
         )
     return _stt_model
 
