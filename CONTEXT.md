@@ -1,8 +1,8 @@
 # ChroNova — Live Session Context
 
-**Last Updated:** 2026-12-12  
+**Last Updated:** 2026-12-13  
 **Repository:** `ai-personal-manager` (`/home/buer/Documents/GitHub/ai-personal-manager`)  
-**Stage:** Stage 1 (Working Offline Backend + Web Prototype)
+**Stage:** Stage 1 (Frozen & Demo-Ready — Offline Backend + Voice-First AMOLED Web Prototype)
 
 ---
 
@@ -27,7 +27,7 @@ Build a fully functional, offline Edge-Fog AI personal assistant and scheduling 
   1. Added `requests==2.32.3` (required by `faster-whisper` for initial model weight download).
   2. Upgraded to `faster-whisper==1.2.1`.
   3. **PyAV 14+ Workaround:** PyAV 14+ removed the `metadata_errors` keyword argument that `faster-whisper` still passes inside its internal `decode_audio()`.
-     - *Fix:* Implemented a custom `_decode_audio_to_16k_mono()` in `app/services/audio.py` using `av.open()` and `av.AudioResampler` to decode audio directly into a 16 kHz mono `float32` NumPy array, which is passed straight to `model.transcribe()`.
+     - *Fix:* Implemented a custom `_decode_audio_to_16k_mono()` in `app/services/audio.py` using `av.open()` and `av.AudioResampler` to decode audio directly into a 16 kHz mono `float32` NumPy array, passed straight to `model.transcribe()`.
      - *Supported formats:* `.wav`, `.mp3`, `.m4a`, `.ogg`, `.webm`, `.flac`.
   4. **CUDA 12 Runtime for Whisper on GPU:** Installed `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` inside `.venv` to resolve `RuntimeError: Library libcublas.so.12 is not found`, and appended the `LD_LIBRARY_PATH` export to `.venv/bin/activate`.
   5. **100% Offline Lock:** Added `local_files_only=True` to `WhisperModel(...)` in `app/services/audio.py` to prevent Hugging Face update checks on startup.
@@ -45,11 +45,13 @@ Build a fully functional, offline Edge-Fog AI personal assistant and scheduling 
 | `app/routers/ws.py` | `WS /ws/clock` endpoint, `ConnectionManager`, and `broadcast_state_sync()`. |
 | `app/services/scheduler.py` | `AsyncIOScheduler`, `schedule_alarm_job()`, `schedule_timer_job()`, `hydrate_jobs_from_db()`, and WebSocket trigger callbacks (`alarm_ring`, `timer_done`). |
 | `app/routers/manager.py` | REST CRUD endpoints (`/api/tasks`, `/api/alarms`, `/api/timers`, `/api/notes`, `/api/schedule`). |
-| `app/services/tools.py` | 8 OpenAI-compatible JSON tool schemas, deterministic async handlers, and `execute_tool_call()`. |
-| `app/services/llm_agent.py` | `AsyncOpenAI` client pointing to LM Studio, temporal prompt anchoring, `parse_and_execute_command()`, and deterministic confirmation replies. |
+| `app/services/tools.py` | OpenAI-compatible JSON tool schemas (`update_task`, keyword/ID fallback for `complete_task` and `delete_item`), deterministic async handlers, and `execute_tool_call()`. |
+| `app/services/llm_agent.py` | `AsyncOpenAI` client pointing to LM Studio, live schedule context injection, passed-time rollover rule, history sanitization + anti-hallucination retry guard, `parse_and_execute_command()`, and deterministic confirmation replies. |
 | `app/services/audio.py` | Lazy `WhisperModel` loader (`local_files_only=True`), upload validation, custom PyAV 16 kHz mono decoder, and `asyncio.to_thread` transcription. |
 | `app/routers/chat.py` | `POST /api/chat` (`{"text": "..."}`) and `POST /api/voice` (audio-to-STT-to-tool). |
 | `app/main.py` | FastAPI app factory, startup DB init & scheduler hydration lifespan, CORS middleware, `/health`, and mounted `ws`, `manager`, and `chat` routers. |
+| `static/index.html` | Zero-CDN voice-first AMOLED desk clock UI with audio-reactive Web Audio aurora, live `MM:SS` timer countdowns, WebSocket state sync, latency badge, and local `.wav` alert playback. |
+| `static/alarm.wav` | Local offline alert audio file for timer/alarm popups. |
 
 ---
 
@@ -75,12 +77,28 @@ Build a fully functional, offline Edge-Fog AI personal assistant and scheduling 
 
 ---
 
-## 6. Next Milestones (Session 3 Roadmap)
-- [ ] **Fix Task DB Retrieval & Modification (`app/services/tools.py` & `app/services/llm_agent.py`):**
-  - Add a prompt rule so clock times that have already passed today automatically schedule for tomorrow.
-  - Upgrade `delete_item` to support one-step **keyword-based lookup** (`WHERE LOWER(title) LIKE ...`) so the 2B model does not need to guess SQLite row IDs.
-  - Add `update_task` / `update_alarm` tools for rescheduling and editing existing items.
-- [ ] **Upgrade Stage-1 Prototype Webpage (`static/index.html`):**
-  - Polished, zero-CDN AMOLED interface wired to REST endpoints and `WS /ws/clock` (live clock, schedule view, push-to-talk mic, text chat, and real-time alarm/timer popups).
-- [ ] **Automated Test Suite (`tests/`):** Write `pytest` tests covering CRUD, tool routing, scheduler hydration, WebSockets, and voice pipeline validation.
-- [ ] **Code Walkthrough & Demo Prep (Dec 14):** Plug the verified `0.69s` offline voice latency into Stage 1 slides and review backend files for viva prep.
+## 6. Session 3 Update (2026-12-13) — Semantic Context, AMOLED UI & Offline Dry Run
+- [x] **Live Schedule Context Injection & Semantic Matching (`app/services/llm_agent.py`, `app/services/tools.py`):**
+  - Added `_build_schedule_context()` to inject active SQLite items (capped at 30 pending tasks, 15 enabled alarms, 10 active timers) directly into the system prompt for single-pass semantic matching without extra tool-call turns.
+  - Added explicit prompt rule so clock times that have already passed today automatically roll over to tomorrow.
+  - Added `update_task` tool and keyword/ID fallback resolution for `complete_task` and `delete_item`.
+- [x] **Fixed Multi-Timer / Tool-Call Mimicry Bug (`app/services/llm_agent.py`):**
+  - Resolved small-model history poisoning where Gemma 4 E2B echoed plain-text `"Timer started: ..."` confirmations instead of invoking `start_timer` on subsequent turns in the same thread.
+  - Added `_sanitize_history()` to strip completed plain-text action confirmation pairs while preserving strict `user`/`assistant` alternation, plus an anti-hallucination zero-history retry guard (`ACTION_CONFIRMATION_PREFIXES`).
+- [x] **Voice-First AMOLED UI (`static/index.html`, `static/alarm.wav`):**
+  - Removed text input bar in favor of a Tap-to-Speak / `Space` Voice Orb with live latency badge (`~0.68s – 0.77s`).
+  - Added a low-res upscaled `<canvas>` audio-reactive aurora driven by Web Audio `AnalyserNode` (0% CPU/GPU when idle).
+  - Added live ticking `MM:SS` timer countdowns, priority indicator dots, formatted one-shot alarm timestamps, and local `static/alarm.wav` alert playback; removed heavy `backdrop-filter: blur()`.
+- [x] **100% Offline Dry Run Passed (Motive 3):**
+  - Verified in Airplane Mode on AC power: `WS: Online` live sync, sub-second voice-to-action execution, concurrent multi-timers in a single thread, semantic task rescheduling/deletion, tomorrow rollover, and SQLite persistence across hard reloads.
+- **Known Issue (Deferred to Stage 2):**
+  - Cumulative UI lag can appear after dismissing multiple consecutive timer/alarm alert popups in a single session (mitigation for Dec 14 demo: trigger 1–2 live popups max).
+
+---
+
+## 7. Next Milestones (Stage 2 Roadmap)
+- [ ] **Local Neural TTS:** Replace browser `speechSynthesis` with a lightweight offline TTS engine (e.g., Piper or Kokoro) for natural voice output and to eliminate Linux `speech-dispatcher` stalls.
+- [ ] **ESP32 Hardware & IoT Integration:** Add `iot_control` tool (local HTTP/MQTT) and physical smart-clock enclosure/display integration.
+- [ ] **Long-Term Memory & Local RAG:** Add a `user_memory` SQLite table and lightweight local embeddings to scale semantic retrieval beyond the 30-item context cap.
+- [ ] **Proactive Briefings:** Trigger automated morning schedule summaries via APScheduler when wake-up alarms fire.
+- [ ] **Alert Lifecycle Fix & Automated Test Suite (`tests/`):** Permanently resolve multi-popup UI lag and add `pytest` coverage for CRUD, tool routing, scheduler hydration, WebSockets, and voice pipeline validation.
